@@ -244,13 +244,11 @@ Run-level tables in `<out>/`:
 
 | File | Contents |
 |---|---|
-| `sample_outcomes_all.csv` | **one row per sequenced sample** on the run's sample list: `outcome` (`detected`, `held_for_review`, `dna_detected_unconfirmed`, `background_profile`, `insufficient_reads`, `analysis_failed`, `not_detected`, `not_run`, `negative_control`), a plain-language statement, depth, flags, and the AMR arm's view |
-| `clinical_summary_all.csv` | the short report view: one row per reported organism with its acquired resistance genes grouped by drug class, species-typical (intrinsic) genes, EUCAST expected resistance, and genes that could not be tied to one organism |
-| `identification_summary_all.csv` | one row per organism per sample with all the evidence: `basis`, `status`, rMLST locus counts and coverage, 16S margin, abundance, identity and coverage, RPM / RPM-r / abs-r per arm, `rpm_band`, flags |
-| `rpm_baselines.csv` | what the negative control(s) held, per arm and organism, and whether each was attributed to reagent background or cross-contamination |
-| `amr_summary_all.csv` | one row per resistance gene per sample: allele, identity, coverage, depth, gate verdict, attributed organism, antibiotics, status |
-| `predicted_phenotype_all.csv` | organism x agent predictions, with the evidence behind each |
-| `amr_baselines.csv` | what the control(s) held, per gene |
+| `report.csv` | Sample outcomes, read depth and flags alongside the clinical summary. One row per sample and reported organism; samples without a reported organism (including controls and missing samples) get one row with a blank organism. |
+| `resistance.csv` | Organism × agent predictions, with the evidence behind each. |
+| `evidence/identification.csv` | Identification evidence, including reviewed and unreported calls. |
+| `evidence/amr_calls.csv` | All resistance-gene calls, including attribution and gate verdicts. |
+| `evidence/baselines.csv` | Identification and AMR control baselines in one table, distinguished by `arm`. |
 | `sample_bacteria.list` | the run's sample list, as written by `bridge run` |
 
 Per sample, in `<out>/<SAMPLE>/`:
@@ -261,8 +259,13 @@ rmlst/        species_calls.csv, consensus_groups.csv, species_allele_fastas/,
 16s/          marker16s_calls.csv, quant/, alignment/<genus>/ (consensus, BLAST hit, depth)
 amr/          amr_hits.csv, amr_manifest.json, kma.res / .mapstat / .fsa
 bacterial_ID/ reconciled_calls.json, identification_summary.csv
-amr_report/   amr_calls.csv, predicted_phenotype.csv
+amr_report/   amr_calls.csv
+report.csv    same columns as the run report, for this sample
+resistance.csv same columns as the run resistance table, for this sample
 ```
+
+`bridge outcomes --tables` and `bridge recurrence` also read legacy run layouts.
+Standalone `bridge amr-report` retains its legacy output layout.
 
 Intermediates (alignments, KMA matrices, the rMLST work folder) are removed as
 each arm succeeds; `--keep-temp` keeps them.

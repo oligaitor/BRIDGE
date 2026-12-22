@@ -111,10 +111,11 @@ class FinaliseClinicalTests(unittest.TestCase):
         with patch("bridge.amr.settings.from_config", return_value=amr_settings):
             result = finalise_run(load_settings(), root, "RUN1")
         self.assertIsNone(result.outcome_error)
-        outcome = read_csv(root / "sample_outcomes_all.csv")[0]
-        self.assertEqual((outcome["outcome"], outcome["amr_outcome"]),
+        row = read_csv(root / "report.csv")[0]
+        self.assertEqual((row["outcome"], row["amr_outcome"]),
                          ("detected", "genes_reported"))
-        row = read_csv(root / "clinical_summary_all.csv")[0]
+        self.assertEqual(read_csv(root / "A" / "report.csv"), [row])
+        self.assertEqual(read_csv(root / "A" / "resistance.csv"), read_csv(root / "resistance.csv"))
         self.assertEqual(row["organism"], "Escherichia coli")
         self.assertEqual(row["resistance_genes"], "Beta-lactam: blaCTX-M-15")
         self.assertEqual(row["species_typical_genes"], "")

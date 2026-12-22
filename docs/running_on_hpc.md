@@ -153,7 +153,7 @@ finalise step then picks it up.
 ## 8. When it has finished
 
 ```bash
-ls -l <out>/identification_summary_all.csv <out>/sample_outcomes_all.csv
+ls -l <out>/report.csv <out>/resistance.csv <out>/evidence/*.csv
 ```
 
 **CHECKPOINT.** The run tables exist and are newer than the sample jobs.
@@ -172,9 +172,10 @@ It prints the baseline summary, the number of samples reconciled and skipped
 
 Everything scientific is in `config.yaml`. After changing anything under
 `rpm:`, `reconcile:`, `outcome:` or `taxonomy:`, re-run only
-`bridge finalise`; after changing `amr:`, `bridge amr-report` is enough. No
-sample job needs to run again unless you change something under `rmlst:` or
-`marker16s:`, which the arms read; for those, re-run step 6 with `--force`
+`bridge finalise`. Use it after changing report-time `amr:` settings too,
+so the consolidated outputs are refreshed. No sample job needs to run again
+unless you change an arm's settings (for example, under `rmlst:` or
+`marker16s:`); then re-run step 6 with `--force`
 (add `--arms 16s` to redo only the 16S arm, which is quick).
 
 ## Troubleshooting

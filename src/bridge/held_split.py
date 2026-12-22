@@ -221,10 +221,12 @@ def build_recurrence(folders: list[Path], out: Path,
     Each folder is a run (a results tree or a copy of its tables); its run_id
     is read from the table, else the folder name. Returns (path, runs).
     """
+    from .report_layout import IDENTIFICATION, input_table
+
     rows: list[dict] = []
     runs = 0
     for folder in folders:
-        table = Path(folder) / "identification_summary_all.csv"
+        table = input_table(folder, IDENTIFICATION)
         if not table.is_file():
             continue
         with open(table, newline="", encoding="utf-8") as handle:

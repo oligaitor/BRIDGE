@@ -79,7 +79,7 @@ class FinaliseTests(unittest.TestCase):
         result = finalise_run(self.settings, self.root, "RUN1")
 
         self.assertEqual(result.controls, ["Neg_1"])
-        self.assertEqual(result.baseline_path, self.root / "rpm_baselines.csv")
+        self.assertEqual(result.baseline_path, self.root / "evidence" / "baselines.csv")
         self.assertGreater(result.baseline_rows, 0)
         self.assertEqual(result.reconciled, ["A", "B", "C_flat"])
         self.assertIn(("Neg_1", "negative control"), result.skipped)

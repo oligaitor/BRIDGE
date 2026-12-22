@@ -410,11 +410,13 @@ class WiringTests(unittest.TestCase):
         self.assertIn(("B", "AMR arm only (no identification)"), result.skipped)
         self.assertIsNone(result.amr_error)
         self.assertEqual(sorted(result.amr.reported), ["A", "B"])
-        ctx = [r for r in read_csv(root / "amr_summary_all.csv") if r["sample"] == "A"][0]
+        ctx = [r for r in read_csv(root / "evidence" / "amr_calls.csv") if r["sample"] == "A"][0]
         # attribution read the organism the reconciliation step had just written
         self.assertEqual((ctx["attribution"], ctx["host_organism"]),
                          ("sole_organism", "Escherichia coli"))
-        self.assertIn("amr_summary_all.csv", describe(result, root))
+        self.assertIn("amr_calls.csv", describe(result, root))
+        self.assertIn("amr", {r["arm"] for r in read_csv(root / "evidence" / "baselines.csv")})
+        self.assertFalse((root / "amr_summary_all.csv").exists())
 
     def test_an_amr_failure_does_not_undo_identification(self):
         from bridge.finalise import finalise_run
@@ -425,7 +427,7 @@ class WiringTests(unittest.TestCase):
         with patch("bridge.amr.report.finalise_amr", side_effect=RuntimeError("boom")):
             result = finalise_run(load_settings(), root, "RUN1")
         self.assertIn("boom", result.amr_error)
-        self.assertTrue((root / "identification_summary_all.csv").is_file())
+        self.assertTrue((root / "evidence" / "identification.csv").is_file())
 
     def test_check_reports_the_kma_index_prefix(self):
         import io

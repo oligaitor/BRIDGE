@@ -13,9 +13,9 @@ from pathlib import Path
 
 from bridge.finalise import describe, finalise_run
 from bridge.outcome import (
-    OUTCOMES_NAME, OutcomeSettings, build_outcomes, outcome_settings, read_sample_list,
-    record_sample_list,
+    OutcomeSettings, build_outcomes, outcome_settings, read_sample_list, record_sample_list,
 )
+from bridge.report_layout import IDENTIFICATION, REPORT as OUTCOMES_NAME
 from bridge.reads import ReadPair
 from bridge.settings import load_settings
 
@@ -220,10 +220,11 @@ class FinaliseOutcomeTests(TreeCase):
         self.assertEqual(rows["Z"]["total_read_pairs"], "0")
         self.assertIn("arm incomplete", rows["X"]["reason"])
         self.assertEqual(result.outcome.counts["insufficient_reads"], 2)
-        clinical = read(self.root / "clinical_summary_all.csv")
-        self.assertEqual(clinical["A"]["organism"], "Proteus mirabilis")
-        self.assertNotIn("Missing", clinical)
-        self.assertNotIn("Neg_1", clinical)
+        self.assertEqual(rows["A"]["organism"], "Proteus mirabilis")
+        self.assertEqual(rows["Missing"]["organism"], "")
+        self.assertEqual(rows["Neg_1"]["organism"], "")
+        self.assertEqual(read(self.root / "A" / OUTCOMES_NAME)["A"], rows["A"])
+        self.assertFalse((self.root / "sample_outcomes_all.csv").exists())
         text = describe(result, self.root)
         self.assertIn(OUTCOMES_NAME, text)
         self.assertIn("held_for_review", text)
@@ -268,7 +269,7 @@ class FinaliseOutcomeTests(TreeCase):
         with patch("bridge.outcome.outcomes_from_tree", side_effect=RuntimeError("boom")):
             result = finalise_run(self.settings, self.root, "RUN1")
         self.assertIn("boom", result.outcome_error)
-        self.assertTrue((self.root / "identification_summary_all.csv").is_file())
+        self.assertTrue((self.root / IDENTIFICATION).is_file())
         from bridge.cli import _finalise_failed
         self.assertTrue(_finalise_failed(result))
 
@@ -297,8 +298,8 @@ class CliTests(TreeCase):
         finalise_run(self.settings, self.root, "RUN1")
         tables = Path(tempfile.mkdtemp()) / "RUN1_tables"
         tables.mkdir()
-        for name in ("identification_summary_all.csv", "sample.list"):
-            shutil.copy(self.root / name, tables / name)
+        shutil.copy(self.root / IDENTIFICATION, tables / "identification_summary_all.csv")
+        shutil.copy(self.root / "sample.list", tables / "sample.list")
         dest = Path(tempfile.mkdtemp())
         depth = dest / "depth.csv"
         depth.write_text("sample,total_read_pairs\nZ,0\nL,5000\n")

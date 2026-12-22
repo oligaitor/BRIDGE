@@ -332,9 +332,10 @@ class OutcomeResult:
 
 def write_run_tables(dest: Path, run_id: str, universe: list[str], *,
                      id_rows: list[dict], amr_rows: list[dict], phenotype_rows: list[dict],
-                     depth: dict, settings: OutcomeSettings, **kwargs) -> OutcomeResult:
-    """Build and write ``sample_outcomes_all.csv`` and ``clinical_summary_all.csv``."""
-    from .clinical import CLINICAL_COLUMNS, CLINICAL_NAME, build_clinical
+                     depth: dict, settings: OutcomeSettings, write_samples: bool = True,
+                     **kwargs) -> OutcomeResult:
+    """Write the consolidated report and agent-level resistance evidence."""
+    from .clinical import CLINICAL_COLUMNS, build_clinical
     outcomes = build_outcomes(run_id, universe, id_rows=id_rows, amr_rows=amr_rows,
                               depth=depth, settings=settings, **kwargs)
     failures = kwargs.get("failures") or {}
@@ -342,10 +343,22 @@ def write_run_tables(dest: Path, run_id: str, universe: list[str], *,
                               [row for row in id_rows if row.get("sample") not in failures],
                               amr_rows, phenotype_rows)
     dest = Path(dest)
-    return OutcomeResult(
-        outcomes_path=write_rows(outcomes, OUTCOME_COLUMNS, dest / OUTCOMES_NAME),
-        clinical_path=write_rows(clinical, CLINICAL_COLUMNS, dest / CLINICAL_NAME),
+    from .report_layout import REPORT, RESISTANCE, merge_report
+    from .amr.report import PHENOTYPE_COLUMNS
+
+    report_rows = merge_report(outcomes, clinical)
+    report_columns = list(dict.fromkeys(OUTCOME_COLUMNS + CLINICAL_COLUMNS))
+    result = OutcomeResult(
+        outcomes_path=write_rows(report_rows, report_columns, dest / REPORT),
+        clinical_path=write_rows(phenotype_rows, PHENOTYPE_COLUMNS, dest / RESISTANCE),
         counts=count_outcomes(outcomes))
+    if write_samples and kwargs.get("present") is not None:
+        reports, resistance = by_sample(report_rows), by_sample(phenotype_rows)
+        for sample in kwargs["present"]:
+            folder = dest / sample
+            write_rows(reports.get(sample, []), report_columns, folder / REPORT)
+            write_rows(resistance.get(sample, []), PHENOTYPE_COLUMNS, folder / RESISTANCE)
+    return result
 
 
 def sample_list_path(out_root: Path, explicit: Path | None = None) -> Path | None:
@@ -364,28 +377,42 @@ def outcomes_from_tables(folder: Path, settings: OutcomeSettings, *,
                          depth_csv: Path | None = None, dest: Path | None = None,
                          controls: list[str] | None = None,
                          control_prefixes: tuple[str, ...] = ()) -> OutcomeResult:
-    """Tables mode: a run folder holding only the ``*_all.csv`` tables (+ sample.list).
+    """Rebuild reports from current or legacy run-level tables without arm outputs.
 
-    There are no sample folders to look at, so nothing can be ``not_run`` and
-    a missing identification row cannot be told apart from a zero-read
-    library unless ``depth_csv`` says how deep each sample was.
+    Use recorded depth, controls and missing samples when available. Without
+    an archived report or explicit depth, missing evidence means depth unknown.
     """
+    from .report_layout import AMR_CALLS, IDENTIFICATION, REPORT, RESISTANCE, input_table
+
     folder = Path(folder)
-    id_rows = read_csv(folder / "identification_summary_all.csv")
-    amr_rows = read_csv(folder / "amr_summary_all.csv")
-    phenotype_rows = read_csv(folder / "predicted_phenotype_all.csv")
+    id_rows = read_csv(input_table(folder, IDENTIFICATION))
+    amr_rows = read_csv(input_table(folder, AMR_CALLS))
+    phenotype_rows = read_csv(input_table(folder, RESISTANCE))
+    archive_path = folder / REPORT
+    if not archive_path.is_file():
+        archive_path = folder / OUTCOMES_NAME
+    archive = {row["sample"]: row for row in read_csv(archive_path) if row.get("sample")}
+    depth = read_depth_csv(archive_path)
+    if depth_csv is not None:
+        depth.update(read_depth_csv(depth_csv))
     list_path = sample_list_path(folder, sample_list)
     listed = read_sample_list(list_path) if list_path else []
-    run_id = run_id or next((row["run_id"] for row in id_rows if row.get("run_id")),
-                            folder.name)
-    universe = universe_of(listed, [row.get("sample", "") for row in id_rows],
+    run_id = run_id or next((row["run_id"] for row in [*id_rows, *archive.values()]
+                             if row.get("run_id")), folder.name)
+    universe = universe_of(listed, list(archive), [row.get("sample", "") for row in id_rows],
                            [row.get("sample", "") for row in amr_rows])
+    # A stored outcome distinguishes an explicitly missing sample from an
+    # archive with no ID evidence. Don't infer absence for unrecorded samples.
+    absent = {sample for sample, row in archive.items() if row.get("outcome") == "not_run"}
+    known_controls = {sample for sample, row in archive.items()
+                      if row.get("outcome") == "negative_control"}
     result = write_run_tables(
         dest or folder, run_id, universe, id_rows=id_rows, amr_rows=amr_rows,
-        phenotype_rows=phenotype_rows,
-        depth=read_depth_csv(depth_csv) if depth_csv else {},
-        settings=settings, controls=set(controls or ()), control_prefixes=control_prefixes,
-        listed=set(listed) if list_path else None)
+        phenotype_rows=phenotype_rows, depth=depth,
+        settings=settings, controls=set(controls or ()) | known_controls,
+        control_prefixes=control_prefixes, present=set(universe) - absent if absent else None,
+        listed=set(listed) if list_path else None,
+        write_samples=False)
     result.sample_list = list_path
     return result
 
@@ -444,7 +471,8 @@ def outcomes_from_tree(out_root: Path, run_id: str, settings: OutcomeSettings, *
                        sample_list: Path | None = None,
                        failures: dict[str, str] | None = None,
                        id_rows: list[dict] | None = None,
-                       use_amr: bool = True) -> OutcomeResult:
+                       use_amr: bool = True,
+                       phenotype_rows: list[dict] | None = None) -> OutcomeResult:
     """Tree mode (finalise step 5, or ``bridge outcomes --out``).
 
     finalise passes its own ``failures`` and combined ``id_rows``; on its own
@@ -464,8 +492,11 @@ def outcomes_from_tree(out_root: Path, run_id: str, settings: OutcomeSettings, *
     present = {name for name in present
                if name in listed or looks_like_sample(out_root / name)}
     failures = {name: why for name, why in failures.items() if name in present}
-    amr_rows = read_csv(out_root / "amr_summary_all.csv") if use_amr else []
-    phenotype_rows = read_csv(out_root / "predicted_phenotype_all.csv") if use_amr else []
+    from .report_layout import AMR_CALLS, RESISTANCE, input_table
+
+    amr_rows = read_csv(input_table(out_root, AMR_CALLS)) if use_amr else []
+    if phenotype_rows is None:
+        phenotype_rows = read_csv(input_table(out_root, RESISTANCE)) if use_amr else []
     universe = universe_of(listed, sorted(present))
     result = write_run_tables(
         out_root, run_id, universe, id_rows=id_rows, amr_rows=amr_rows,
@@ -477,9 +508,9 @@ def outcomes_from_tree(out_root: Path, run_id: str, settings: OutcomeSettings, *
 
 
 def describe(result: OutcomeResult) -> list[str]:
-    lines = [f"Outcomes   : {result.outcomes_path}"
+    lines = [f"Report     : {result.outcomes_path}"
              + (f"  (samples from {result.sample_list.name})" if result.sample_list
                 else "  (no sample list: samples = result folders)")]
     lines += [f"             {name:<18} {n}" for name, n in result.counts.items()]
-    lines.append(f"Clinical   : {result.clinical_path}")
+    lines.append(f"Resistance : {result.clinical_path}")
     return lines

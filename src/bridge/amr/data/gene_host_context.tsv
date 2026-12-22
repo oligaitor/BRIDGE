@@ -5,6 +5,7 @@
 # against the claim.
 #
 # VERDICTS
+# OXY-6 is a Ko6 lineage association, not independent species identification in a mixed specimen.
 #   intrinsic              the organism carries this gene chromosomally as a species trait; its
 #                          presence is expected and is NOT evidence of acquired resistance
 #   acquired               horizontally acquired (plasmid, transposon, integron, ICE)
@@ -243,6 +244,7 @@ oqxA	Klebsiella pneumoniae	species	intrinsic	PMID:19528276	pubmed	oqxAB found on
 oqxB	Klebsiella pneumoniae	species	intrinsic	PMID:19528276	pubmed	As oqxA (Kim 2009)	manual	2026-10-09
 fosA	Klebsiella	genus	intrinsic	PMID:28851843	pubmed	Chromosomal fosA homologues present in most Klebsiella genomes (Ito 2017)	manual	2026-10-09
 blaOXY	Klebsiella oxytoca	species	intrinsic	PMID:8834897	pubmed	Chromosomal beta-lactamase of K. oxytoca, two main groups blaOXY-1 and blaOXY-2 (Fournier 1996)	manual	2026-10-09
+blaOXY-6	Klebsiella grimontii	species	intrinsic	PMID:32126585	pubmed	OXY-6 subgroup in K. grimontii (Ko6; taxonomy PMID:29205126). Supports host context, not standalone ID or an AST result.	manual	2026-12-07
 # --- rows with source ncbi_refgene+proposed ---
 # PMIDs taken from the NCBI Reference Gene Catalog 2026-08-07.1 or ResFinder phenotypes.txt
 # for that gene and the PubMed title read; VERDICTS ARE PROPOSALS (source ncbi_refgene+proposed)

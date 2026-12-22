@@ -376,7 +376,8 @@ def write_summary_csv(record: dict, path: Path) -> Path:
     return path
 
 
-def combine_summaries(results_dir: Path, out_path: Path) -> tuple[Path, int]:
+def combine_summaries(results_dir: Path, out_path: Path, *,
+                      samples_to_include: set[str] | None = None) -> tuple[Path, int]:
     """Concatenate every sample's summary into one run-level table.
 
     Negative controls are absent by construction: the reconciler skips them, so
@@ -387,6 +388,8 @@ def combine_summaries(results_dir: Path, out_path: Path) -> tuple[Path, int]:
     rows: list[dict[str, str]] = []
     samples = 0
     for csv_path in sorted(results_dir.glob("*/bacterial_ID/identification_summary.csv")):
+        if samples_to_include is not None and csv_path.parent.parent.name not in samples_to_include:
+            continue
         found = _read_csv(csv_path)
         if not found:
             continue

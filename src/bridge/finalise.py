@@ -36,9 +36,10 @@ from bridge.reconcile import baseline
 from bridge.reconcile.reconcile_cli import main as reconcile_main
 from bridge.reconcile.summary_csv import combine_summaries
 
+from .report_layout import AMR_CALLS, BASELINES, IDENTIFICATION
 from .settings import Settings, is_control
 
-SKIP_DIRS = {"oe"}
+SKIP_DIRS = {"oe", "evidence"}
 ID_BASELINE_ARMS = ("rmlst", "marker16s")
 AMR_BASELINE_ARM = "amr"
 
@@ -136,7 +137,8 @@ def finalise_run(settings: Settings, out_root: Path, run_id: str, *,
 
     # 1. baseline - with the cohort scan that attributes each organism in the
     #    blank to reagent background or cross-contamination from a run positive.
-    baseline_path = out_root / "rpm_baselines.csv"
+    baseline_path = out_root / BASELINES
+    legacy_baseline = out_root / "rpm_baselines.csv"
     id_controls = [name for name in result.controls
                    if any(path is not None for path in find_arm_outputs(out_root / name))]
     if result.controls and not id_controls:
@@ -168,9 +170,15 @@ def finalise_run(settings: Settings, out_root: Path, run_id: str, *,
         print("WARNING: no negative control found (name one with --control, or use a "
               f"name starting with {' '.join(prefixes)}). The contamination gate is "
               "skipped and every call is flagged rpm_gate_not_applied.")
-        if baseline_path.is_file():
-            print(f"           (an older {baseline_path.name} is present and will be used)")
-            result.baseline_path = baseline_path
+        # Preserve the legacy fallback without reading AMR rows as ID baselines.
+        existing = baseline_path if baseline_path.is_file() else legacy_baseline
+        if existing.is_file():
+            from .outcome import read_csv
+            rows = [row for row in read_csv(existing) if row.get("arm") in ID_BASELINE_ARMS]
+            if rows:
+                baseline.write_baselines(rows, baseline_path)
+                result.baseline_path = baseline_path
+                result.baseline_rows = len(rows)
 
     # 2. reconcile
     control_set = set(result.controls)
@@ -208,29 +216,38 @@ def finalise_run(settings: Settings, out_root: Path, run_id: str, *,
             result.reconciled.append(name)
 
     # 3. combine
-    combined, n = combine_summaries(out_root, out_root / "identification_summary_all.csv")
+    combined, n = combine_summaries(out_root, out_root / IDENTIFICATION,
+                                    samples_to_include=set(result.reconciled))
     result.combined_path, result.combined_samples = combined, n
 
     # 4. resistance, where the AMR arm ran
     if any(has_amr(path) for path in sample_dirs(out_root)):
         result.amr, result.amr_error = run_amr_report(settings, out_root, run_id,
                                                       result.controls, cohort=cohort,
-                                                      pooled_rows=pooled_amr)
+                                                      pooled_rows=pooled_amr,
+                                                      consolidated=True,
+                                                      reconciled=set(result.reconciled))
+    from .amr.report import CALL_COLUMNS
+    from .outcome import outcome_settings, outcomes_from_tree, read_csv, write_rows
 
-    # 5. one outcome per sample, from what this finalise produced. Only the
-    #    samples reconciled now count: combine_summaries also picks up a
-    #    summary left by an earlier finalise for a sample that failed today.
+    id_baselines = read_csv(result.baseline_path) if result.baseline_path else []
+    baseline.write_baselines(id_baselines + (result.amr.baseline_data if result.amr else []),
+                             baseline_path)
+    if result.amr is None:
+        write_rows([], CALL_COLUMNS, out_root / AMR_CALLS)
+    elif result.amr.baseline_data:
+        result.amr.baseline_path = baseline_path
+
+    # 5. Only use evidence produced in this finalise.
     try:
-        from .outcome import outcome_settings, outcomes_from_tree, read_csv
-        reconciled = set(result.reconciled)
         failures = {name: why for name, why in result.skipped + result.failed
                     if why != "negative control"}
         result.outcome = outcomes_from_tree(
             out_root, run_id, outcome_settings(cfg, recurrence), controls=result.controls,
             control_prefixes=prefixes, sample_list=sample_list, failures=failures,
-            id_rows=[row for row in read_csv(result.combined_path)
-                     if row.get("sample") in reconciled],
-            use_amr=result.amr is not None)
+            id_rows=read_csv(result.combined_path),
+            use_amr=result.amr is not None,
+            phenotype_rows=result.amr.phenotype_data if result.amr else [])
     except Exception as error:  # noqa: BLE001 - must not undo steps 1-4
         result.outcome_error = f"{type(error).__name__}: {error}"
     return result
@@ -241,13 +258,14 @@ def has_amr(sample_dir: Path) -> bool:
 
 
 def run_amr_report(settings: Settings, out_root: Path, run_id: str, controls: list[str],
-                   *, cohort: bool = True, pooled_rows: list[dict] | None = None):
+                   *, cohort: bool = True, pooled_rows: list[dict] | None = None,
+                   **options):
     """Step 4 on its own (``bridge amr-report``). Returns (AmrResult | None, error)."""
     try:
         from bridge.amr.report import finalise_amr
         from bridge.amr.settings import from_config
         amr = finalise_amr(from_config(settings.cfg, settings.path), out_root, run_id,
-                           controls=controls, cohort=cohort, pooled_rows=pooled_rows)
+                           controls=controls, cohort=cohort, pooled_rows=pooled_rows, **options)
     except Exception as error:  # noqa: BLE001 - must not undo the identification steps
         return None, f"{type(error).__name__}: {error}"
     return amr, None
@@ -271,8 +289,8 @@ def describe(result: FinaliseResult, out_root: Path) -> str:
         "",
         f"Results    : {out_root}/<SAMPLE>/bacterial_ID/reconciled_calls.json",
         f"             {out_root}/<SAMPLE>/bacterial_ID/identification_summary.csv",
-        f"             {out_root}/identification_summary_all.csv   <- the run in one table",
-        f"             {out_root}/rpm_baselines.csv                <- what the control held",
+        f"             {out_root / IDENTIFICATION}",
+        f"             {out_root / BASELINES}",
     ]
     if result.pooled_path is not None:
         lines.append(f"Pooled     : {result.pooled_path}  ({result.pooled_rows} identification "

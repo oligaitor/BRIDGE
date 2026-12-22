@@ -395,6 +395,8 @@ class AmrResult:
     failed: list[tuple[str, str]] = field(default_factory=list)
     summary_path: Path | None = None
     phenotype_path: Path | None = None
+    baseline_data: list[dict] = field(default_factory=list)
+    phenotype_data: list[dict] = field(default_factory=list)
     unverified_eucast_rows_used: int = 0
 
 
@@ -404,7 +406,9 @@ def amr_sample_dirs(out_root: Path) -> list[Path]:
 
 def finalise_amr(settings: AmrSettings, out_root: Path, run_id: str, *,
                  controls: list[str], cohort: bool = True,
-                 pooled_rows: list[dict] | None = None) -> AmrResult:
+                 pooled_rows: list[dict] | None = None,
+                 consolidated: bool = False,
+                 reconciled: set[str] | None = None) -> AmrResult:
     """Gate, attribute and interpret every sample with an AMR arm result.
 
     ``pooled_rows`` are ``amr`` rows of a cross-run baseline (run_id ``*``,
@@ -431,8 +435,10 @@ def finalise_amr(settings: AmrSettings, out_root: Path, run_id: str, *,
                                     settings.thresholds, cohort=cohort, overrides=overrides)
                 if present else [])
         rows += pooled
-        write_baselines(rows, baseline_path)
-        result.baseline_path, result.baseline_rows = baseline_path, len(rows)
+        result.baseline_data = rows
+        result.baseline_rows = len(rows)
+        if not consolidated:
+            result.baseline_path = write_baselines(rows, baseline_path)
         baselines = baselines_from_rows(rows)
     elif settings.gate.enabled:
         print("AMR WARNING: no negative control has an AMR arm result; the resistance "
@@ -444,7 +450,7 @@ def finalise_amr(settings: AmrSettings, out_root: Path, run_id: str, *,
         name = folder.name
         try:
             hits = read_hits(hits_file(folder), overrides)
-            id_rows = id_summary(folder)
+            id_rows = id_summary(folder) if reconciled is None or name in reconciled else None
             calls = call_rows(name, run_id, hits, total_read_pairs(folder), baselines,
                               id_rows, host_table, settings)
             pheno = phenotype_rows(name, run_id, calls, id_rows, eucast_rows)
@@ -453,7 +459,8 @@ def finalise_amr(settings: AmrSettings, out_root: Path, run_id: str, *,
             continue
         report_dir = folder / REPORT_DIR
         _write(calls, CALL_COLUMNS, report_dir / CALLS_NAME)
-        _write(pheno, PHENOTYPE_COLUMNS, report_dir / PHENOTYPE_NAME)
+        if not consolidated:
+            _write(pheno, PHENOTYPE_COLUMNS, report_dir / PHENOTYPE_NAME)
         result.unverified_eucast_rows_used += sum(
             1 for row in pheno if row["eucast_expected"] and row["eucast_verified"] != "True")
         all_calls += calls
@@ -463,8 +470,14 @@ def finalise_amr(settings: AmrSettings, out_root: Path, run_id: str, *,
         if name in {folder.name for folder in folders}:
             result.skipped.append((name, "negative control"))
 
-    result.summary_path = _write(all_calls, CALL_COLUMNS, out_root / SUMMARY_ALL)
-    result.phenotype_path = _write(all_pheno, PHENOTYPE_COLUMNS, out_root / PHENOTYPE_ALL)
+    from bridge.report_layout import AMR_CALLS
+
+    result.summary_path = _write(all_calls, CALL_COLUMNS,
+                                 out_root / (AMR_CALLS if consolidated else SUMMARY_ALL))
+    if consolidated:
+        result.phenotype_data = all_pheno
+    else:
+        result.phenotype_path = _write(all_pheno, PHENOTYPE_COLUMNS, out_root / PHENOTYPE_ALL)
     return result
 
 
@@ -478,9 +491,9 @@ def describe(result: AmrResult, out_root: Path) -> str:
     if result.unverified_eucast_rows_used:
         lines.append(f"AMR NOTE   : {result.unverified_eucast_rows_used} predicted-phenotype "
                      f"row(s) rest on EUCAST rows not yet verified (eucast_verified=False)")
-    lines += [
-        f"AMR results: {out_root}/<SAMPLE>/{REPORT_DIR}/{CALLS_NAME}",
-        f"             {out_root}/{SUMMARY_ALL}         <- every gene call in the run",
-        f"             {out_root}/{PHENOTYPE_ALL}  <- organism x agent",
-    ]
+    lines.append(f"AMR results: {out_root}/<SAMPLE>/{REPORT_DIR}/{CALLS_NAME}")
+    if result.summary_path:
+        lines.append(f"             {result.summary_path}  <- every gene call in the run")
+    if result.phenotype_path:
+        lines.append(f"             {result.phenotype_path}  <- organism x agent")
     return "\n".join(lines)
