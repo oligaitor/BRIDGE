@@ -286,11 +286,12 @@ def cmd_outcomes(args) -> int:
 
 def cmd_recurrence(args) -> int:
     from .held_split import build_recurrence
+    from .report_layout import IDENTIFICATION, input_table
     settings = _load(args)
     missing = [str(path) for path in args.runs
-               if not (path / "identification_summary_all.csv").is_file()]
+               if not input_table(path, IDENTIFICATION).is_file()]
     for path in missing:
-        print(f"SKIP {path}: no identification_summary_all.csv", file=sys.stderr)
+        print(f"SKIP {path}: no identification evidence table", file=sys.stderr)
     out, runs = build_recurrence(args.runs, args.out, settings.hpc.controls_prefixes)
     print(f"Recurrence : {out}  ({runs} run(s))")
     return 0 if runs else 1
@@ -426,9 +427,8 @@ def cmd_run(args) -> int:
         print(f"\nDry run. Job scripts under {out_root / 'oe' / 'scripts'} (finalise: {script.name}).")
     else:
         print(f"\nFinalise job {job_id} waits for {len(job_ids)} sample job(s); watch with: qstat -u $USER")
-        print(f"When it has run: {out_root / 'identification_summary_all.csv'}")
-        if "amr" in arms:
-            print(f"                 {out_root / 'amr_summary_all.csv'}")
+        print(f"When it has run: {out_root / 'report.csv'}")
+        print(f"                 {out_root / 'resistance.csv'}")
         print(f"(or run it yourself at any time: {manual})")
     return 1 if counts.get("failed") else 0
 

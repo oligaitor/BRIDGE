@@ -67,7 +67,7 @@ def by_class(calls: list[dict]) -> str:
 
 def expected_agents(phenotype_rows: list[dict], organism: str) -> str:
     agents = sorted({row["agent"] for row in phenotype_rows
-                     if row.get("organism") == organism and row.get("eucast_expected") == "True"
+                     if row.get("organism") == organism and row.get("eucast_expected") in (True, "True")
                      and row.get("agent")})
     return ", ".join(agents)
 

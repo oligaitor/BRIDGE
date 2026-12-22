@@ -152,7 +152,7 @@ class FinaliseWithPoolTests(unittest.TestCase):
         klebsiella = rows["Klebsiella pneumoniae"]
         self.assertEqual(klebsiella["rpm_band"], "no_control_background")
         self.assertNotIn("rpm_pooled_baseline", klebsiella["flags"])
-        written = read_csv(root / "rpm_baselines.csv")
+        written = read_csv(root / "evidence" / "baselines.csv")
         self.assertEqual({row["run_id"] for row in written}, {"*"})
 
     def test_the_runs_own_blank_wins_over_the_pool(self):
@@ -168,7 +168,7 @@ class FinaliseWithPoolTests(unittest.TestCase):
         result = finalise_run(self.settings, root, "RUNY", pooled_baseline=self.pooled)
         row = self.summary(result)["Escherichia coli"]
         self.assertNotIn("rpm_pooled_baseline", row["flags"])
-        self.assertEqual({r["run_id"] for r in read_csv(root / "rpm_baselines.csv")},
+        self.assertEqual({r["run_id"] for r in read_csv(root / "evidence" / "baselines.csv")},
                          {"RUNY", "*"})
 
     def test_a_per_run_file_is_refused_as_a_pool(self):

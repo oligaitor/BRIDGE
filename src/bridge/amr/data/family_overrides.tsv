@@ -12,6 +12,7 @@
 # Serratia); plasmid fosA3/fosA4/... stay their own families rather than inheriting fosA's
 # intrinsic verdicts.
 gene_regex	family	note
+blaOXY-6(?:-\d+)?	blaOXY-6	Ko6-associated OXY subgroup; do not generalise to other OXY subgroups
 aac\(6'\)-(Ie-)?aph\(2''\).*	aac(6')-aph(2'')	bifunctional enzyme; the aac(6') rule would split it
 ant\(3''\).*	ant(3'')/aadA	ant(3'')-Ia IS aadA1
 aadA\d*[a-z]?	ant(3'')/aadA	ant(3'')-Ia IS aadA1

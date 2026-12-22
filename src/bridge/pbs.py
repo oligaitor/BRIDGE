@@ -138,14 +138,19 @@ def _tools_line(settings: Settings) -> str:
 
 
 def _pythonpath_line() -> str:
-    """Pin PYTHONPATH to this repository's code (or clear it).
+    """Put this repository's code first on PYTHONPATH, keeping what is there.
 
     The tool modules can put their own Python packages on PYTHONPATH, and a
     PYTHONPATH entry outranks an editable install - so without this a job
     could import an older copy of the code while reporting the venv's version.
+    Existing entries are kept, after ours: a Python module without a venv
+    (e.g. Gadi's pycommon) ships pandas & co. through PYTHONPATH, and
+    replacing it would hide them.
     """
     src = REPO_ROOT / "src"
-    return f'export PYTHONPATH={shlex.quote(str(src)) if src.is_dir() else ""!s}'
+    if not src.is_dir():
+        return "# (no src/ next to this install: PYTHONPATH left as the modules set it)"
+    return f'export PYTHONPATH={shlex.quote(str(src))}"${{PYTHONPATH:+:$PYTHONPATH}}"'
 
 
 def prepare_blast_cache(settings: Settings, out_root: Path) -> str:
